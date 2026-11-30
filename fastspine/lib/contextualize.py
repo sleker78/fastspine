@@ -19,8 +19,18 @@ try:
 except ImportError:
     celery = None
 
-_EMPTY_CONTEXT: Dict[str, Any] = {}
-log_context: ContextVar[Dict[str, Any]] = ContextVar("fastspine_log_context", default=_EMPTY_CONTEXT)
+log_context: ContextVar[Dict[str, Any] | None] = ContextVar("fastspine_log_context", default=None)
+
+
+def _current_log_context() -> Dict[str, Any]:
+    """Return the current logging context, or a fresh empty dict if none has been set yet.
+
+    `ContextVar`'s `default=` is a single shared object handed to every context that hasn't
+    called `.set()` - using `None` here (rather than a shared `{}`) means an unset context
+    always gets a brand new dict, never one a caller could mutate in place and have that leak
+    into every other not-yet-set context.
+    """
+    return log_context.get() or {}
 
 
 class FastSpineFormatter(logging.Formatter):
@@ -216,7 +226,7 @@ def contextualize(**kwargs: Any) -> Generator[Dict[str, Any], None, None]:
     if "context_created_at" not in kwargs:
         kwargs["context_created_at"] = time.time()
 
-    current_context = log_context.get()
+    current_context = _current_log_context()
     new_context = {**current_context, **kwargs}
     token = log_context.set(new_context)
 
@@ -248,7 +258,7 @@ async def acontextualize(**kwargs: Any) -> AsyncGenerator[Dict[str, Any], None]:
     if "context_created_at" not in kwargs:
         kwargs["context_created_at"] = time.time()
 
-    current_context = log_context.get()
+    current_context = _current_log_context()
     new_context = {**current_context, **kwargs}
     token = log_context.set(new_context)
 
@@ -264,7 +274,7 @@ def get_current_context() -> Dict[str, Any]:
     Returns:
         Dictionary containing current context variables
     """
-    return log_context.get().copy()
+    return _current_log_context().copy()
 
 
 def update_context(**kwargs: Any) -> None:
@@ -274,10 +284,10 @@ def update_context(**kwargs: Any) -> None:
         **kwargs: Context variables to add or update
 
     Note:
-        This modifies the current context in-place. Use with caution
-        in concurrent environments.
+        Builds a new dict and rebinds the context var - it does not mutate the previous
+        context in place, so it's safe under concurrency the same way `contextualize` is.
     """
-    current_context = log_context.get()
+    current_context = _current_log_context()
     new_context = {**current_context, **kwargs}
     log_context.set(new_context)
 
@@ -336,7 +346,7 @@ def make_record(
     include context variables in all log records.
     """
     rv = logging.getLogRecordFactory()(name, level, fn, lno, msg, args, exc_info, func, sinfo)
-    context = log_context.get()
+    context = _current_log_context()
 
     if extra is None:
         extra = {}

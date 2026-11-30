@@ -14,7 +14,10 @@ from ..repositories.repository_manager import RepositoryManager
 
 _repo_manager_cache_var: contextvars.ContextVar[
     dict[type[RepositoryManager[AsyncSession | Session]], RepositoryManager[AsyncSession | Session]] | None
-] = ctxpool.new("_repo_manager_cache_var", default={})
+] = ctxpool.new("_repo_manager_cache_var", default=None)
+# `default=None`, not `default={}` - a ContextVar's default is one shared object handed to every
+# context that hasn't called `.set()`; `get_context_var_value` below returns a fresh `{}` per
+# unset read specifically to avoid that, which only works if `.get()` can actually return `None`.
 
 manager_annotations_classes: dict[type[Any], dict[str, Any]] = {}
 _factory_cache: dict[tuple[type, bool], Callable] = {}

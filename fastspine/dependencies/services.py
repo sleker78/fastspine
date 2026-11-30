@@ -1,4 +1,5 @@
 import inspect
+from contextvars import ContextVar
 from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, TypeVar
 
@@ -13,8 +14,13 @@ from ..util.class_util import get_class_annotations
 
 T = TypeVar("T")
 supported_params_type = [BaseService, RepositoryManager]
-# Track dependency resolution to detect circular dependencies
-_dependency_resolution_stack: set[type] = set()
+# Track dependency resolution to detect circular dependencies, scoped per call chain - a plain
+# module-level set here would be shared by every concurrent call in the process (two unrelated
+# concurrent resolutions of the same class would look like a cycle to each other). `frozenset` is
+# also immutable, so there's no way to accidentally mutate it in place instead of rebinding.
+_dependency_resolution_stack: ContextVar[frozenset[type]] = ContextVar(
+    "_dependency_resolution_stack", default=frozenset()
+)
 
 
 @cache
@@ -42,13 +48,14 @@ def clear_cache():
 def service_dep[SERVICE_T: BaseService](service_class: type[SERVICE_T]):
     """Create a dependency function for service. Used for DI inside Fastapi Depends lifecycle."""
     # Check for circular dependency
-    if service_class in _dependency_resolution_stack:
-        stack_names = [cls.__name__ for cls in _dependency_resolution_stack]
+    stack = _dependency_resolution_stack.get()
+    if service_class in stack:
+        stack_names = [cls.__name__ for cls in stack]
         raise ValueError(
             f"Circular dependency detected! Dependency chain: {' -> '.join(stack_names)} -> {service_class.__name__}"
         )
 
-    _dependency_resolution_stack.add(service_class)
+    token = _dependency_resolution_stack.set(stack | {service_class})
 
     try:
         annotations = get_class_annotations(service_class)
@@ -111,8 +118,8 @@ def service_dep[SERVICE_T: BaseService](service_class: type[SERVICE_T]):
         return factory
 
     finally:
-        # Always remove from stack when done
-        _dependency_resolution_stack.discard(service_class)
+        # Always restore the stack to what it was before this call, when done
+        _dependency_resolution_stack.reset(token)
 
 
 def load_service[SERVICE_T: BaseService](service_class: type[SERVICE_T]) -> SERVICE_T:
@@ -122,13 +129,14 @@ def load_service[SERVICE_T: BaseService](service_class: type[SERVICE_T]) -> SERV
     RepositoryManager parameters), but eagerly - via `load_service`/`load_repository_manager`
     instead of FastAPI's `Depends()`.
     """
-    if service_class in _dependency_resolution_stack:
-        stack_names = [cls.__name__ for cls in _dependency_resolution_stack]
+    stack = _dependency_resolution_stack.get()
+    if service_class in stack:
+        stack_names = [cls.__name__ for cls in stack]
         raise ValueError(
             f"Circular dependency detected! Dependency chain: {' -> '.join(stack_names)} -> {service_class.__name__}"
         )
 
-    _dependency_resolution_stack.add(service_class)
+    token = _dependency_resolution_stack.set(stack | {service_class})
 
     try:
         annotations = get_class_annotations(service_class)
@@ -152,7 +160,8 @@ def load_service[SERVICE_T: BaseService](service_class: type[SERVICE_T]) -> SERV
         return service_class(**dependencies)
 
     finally:
-        _dependency_resolution_stack.discard(service_class)
+        # Always restore the stack to what it was before this call, when done
+        _dependency_resolution_stack.reset(token)
 
 
 def load_services(*service_classes: type[BaseService]) -> tuple[BaseService, ...]:
