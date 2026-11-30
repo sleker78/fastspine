@@ -7,9 +7,9 @@ from starlette.requests import Request as StarletteRequest
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from fastspine.lib.contextualize import contextualize
-from fastspine.lib.profiler import Profiler
 
 from ..ctx.ctx_pool import ctxpool
+from ..dependencies.profiler import load_profiler
 
 request_context: ContextVar = ctxpool.new("request_context", default=None)
 
@@ -21,7 +21,7 @@ class RequestMiddleware(BaseHTTPMiddleware):
         """Process the request and set up the context for logging and profiling."""
         correlation_id = str(uuid.uuid4())
 
-        request.state.profiler = Profiler()
+        request.state.profiler = load_profiler()
         ctxpool.set("request_context", request)
         logger_context = {
             "correlation_id": correlation_id,
@@ -51,7 +51,7 @@ class RequestMiddlewareASGI:
 
         # Create request object to access state
         request = StarletteRequest(scope, receive)
-        request.state.profiler = Profiler()
+        request.state.profiler = load_profiler()
         ctxpool.set("request_context", request)
 
         logger_context = {

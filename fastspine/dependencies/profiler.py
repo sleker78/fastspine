@@ -1,6 +1,6 @@
 from typing import Callable
 
-from fastspine.lib.profiler import Profiler
+from fastspine.lib.profiler import DefaultProfiler, Profiler
 
 from ..ctx.ctx_pool import ctxpool
 from ..settings import get_core_settings
@@ -18,13 +18,14 @@ def set_profiler_factory(factory: Callable[[], Profiler] | None) -> None:
     need their own call, since each is a separate process) - before anything calls
     `load_profiler()`/`fetch_profiler()`. The factory takes no arguments; read
     `get_core_settings()` yourself inside it if your custom `Profiler` needs settings-driven
-    behavior. Pass `None` to restore the default (a plain `Profiler` built from
+    behavior. Pass `None` to restore the default (a `DefaultProfiler` built from
     `PROFILER_NAME`/`PROFILER_TRACK_MEMORY`/`PROFILER_ENABLED`/`PROFILER_LOG_LEVEL`).
 
-    The factory must return a `Profiler` (subclass) instance - every place a `Profiler` gets
-    injected (`BaseService.profiler`, `BaseRepository.profiler`, the cache decorators) is typed
-    as plain `Profiler`, not whatever custom subclass you use, so override/extend its methods
-    rather than changing its public shape.
+    `Profiler` is a `Protocol` (`debug`/`info`/`warning`/`error`) - the factory's return value
+    just needs to structurally satisfy it, no particular base class required. It's checked with
+    `isinstance()` the first time it's actually built (lazily, not when you call this function),
+    raising `TypeError` if it doesn't - a factory that forgets e.g. `.error()` fails loudly at
+    that point rather than later with a confusing `AttributeError` from deep inside some decorator.
     """
     global _profiler_factory
     _profiler_factory = factory
@@ -33,10 +34,16 @@ def set_profiler_factory(factory: Callable[[], Profiler] | None) -> None:
 def _build_profiler() -> Profiler:
     """Build a new `Profiler` instance, via the registered factory if one was set."""
     if _profiler_factory is not None:
-        return _profiler_factory()
+        profiler = _profiler_factory()
+        if not isinstance(profiler, Profiler):
+            raise TypeError(
+                f"profiler_factory returned {profiler!r}, which doesn't satisfy the Profiler "
+                "protocol (needs debug/info/warning/error methods)."
+            )
+        return profiler
 
     settings = get_core_settings()
-    return Profiler(
+    return DefaultProfiler(
         name=settings.PROFILER_NAME,
         track_memory=settings.PROFILER_TRACK_MEMORY,
         enabled=settings.PROFILER_ENABLED,

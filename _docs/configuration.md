@@ -98,37 +98,63 @@ your choice. If you only run one Redis instance for both, set `REDIS_HOST`/`REDI
 
 ## Profiler settings
 
-Control `fastspine.lib.profiler.Profiler`, as constructed by `load_profiler()`/`fetch_profiler()`
-(`fastspine.dependencies.profiler`).
+Control `fastspine.lib.profiler.DefaultProfiler`, as constructed by
+`load_profiler()`/`fetch_profiler()` (`fastspine.dependencies.profiler`) when no custom profiler
+is registered - see ["Using your own `Profiler`"](#using-your-own-profiler) below.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `PROFILER_NAME` | `str \| None` | `None` | Name tag attached to profiler log entries. |
-| `PROFILER_ENABLED` | `bool \| None` | `False` | Whether `Profiler.log`/`.debug`/`.info`/`.warning`/`.error` actually emit anything. When falsy, every log call is a no-op. |
+| `PROFILER_ENABLED` | `bool \| None` | `False` | Whether `.log`/`.debug`/`.info`/`.warning`/`.error` actually emit anything. When falsy, every log call is a no-op. |
 | `PROFILER_LOG_LEVEL` | `int` | `logging.INFO` | Logging level the profiler's `log()` calls use by default. |
 | `PROFILER_TRACK_MEMORY` | `bool \| None` | `False` | Whether the profiler also records process memory usage (via `psutil`) alongside timing. |
 
-By default, `load_profiler()`/`fetch_profiler()` build one `Profiler` from the four settings above
-the first time anything asks for it in a given context (request/task/command), then reuse that
-same instance for the rest of it - they don't construct a new `Profiler` on every call.
+By default, `load_profiler()`/`fetch_profiler()` build one `DefaultProfiler` from the four
+settings above the first time anything asks for it in a given context (request/task/command),
+then reuse that same instance for the rest of it - they don't construct a new one on every call.
 
 ### Using your own `Profiler`
 
-If you need different behavior than the four settings above give you (e.g. shipping metrics
-somewhere instead of just logging them), subclass `Profiler` and register a factory for it with
-`set_profiler_factory`:
+`fastspine.Profiler` is a `Protocol` - the interface every injection point (`BaseService.profiler`,
+`BaseRepository.profiler`, the cache decorators' `log_cache_*` options) actually depends on:
 
 ```python
-from fastspine import Profiler, set_profiler_factory
+class Profiler(Protocol):
+    def debug(self, message: str, *args, checkpoint_name: str | None = None, **kwds) -> None: ...
+    def info(self, message: str, *args, checkpoint_name: str | None = None, **kwds) -> None: ...
+    def warning(self, message: str, *args, checkpoint_name: str | None = None, **kwds) -> None: ...
+    def error(self, message: str, *args, checkpoint_name: str | None = None, **kwds) -> None: ...
+```
+
+Any class with those four methods satisfies it - **no inheritance required**, structural typing
+is enough. `DefaultProfiler` (the one the four settings above configure) happens to also have a
+much richer feature set - `checkpoint()`, `stamp()`, memory tracking, `get_summary()` - but none
+of that is part of the `Profiler` contract; it's specific to `DefaultProfiler` itself. Code that
+calls `self.profiler.checkpoint(...)` is relying on `DefaultProfiler` specifically, not on
+whatever custom profiler someone else plugs in.
+
+To use your own, write a class with those four methods (wrapping `structlog`, OpenTelemetry,
+whatever - plain `print` even) and register it with `set_profiler_factory`:
+
+```python
+from fastspine import set_profiler_factory
 
 
-class MetricsProfiler(Profiler):
-    def log(self, level, message, *args, checkpoint_name=None, **kwds):
-        super().log(level, message, *args, checkpoint_name=checkpoint_name, **kwds)
-        # e.g. ship `checkpoint_name`/timing to your metrics backend here
+class MetricsProfiler:
+    def debug(self, message, *args, checkpoint_name=None, **kwds):
+        pass
+
+    def info(self, message, *args, checkpoint_name=None, **kwds):
+        pass  # e.g. ship this to your metrics backend
+
+    def warning(self, message, *args, checkpoint_name=None, **kwds):
+        pass
+
+    def error(self, message, *args, checkpoint_name=None, **kwds):
+        pass  # e.g. ship this to your metrics backend
 
 
-set_profiler_factory(lambda: MetricsProfiler(name="my-app", enabled=True))
+set_profiler_factory(lambda: MetricsProfiler())
 ```
 
 Call `set_profiler_factory` once, at process startup - the same process-per-entrypoint discipline
@@ -142,21 +168,18 @@ For the FastAPI process specifically, `FastSpineApp`/`run_fast_core_app` accept 
 kwarg that does this call for you, inline with the rest of app construction:
 
 ```python
-app = FastSpineApp(settings=settings, title=settings.PROJECT_NAME, profiler_factory=lambda: MetricsProfiler(name="my-app", enabled=True))
+app = FastSpineApp(settings=settings, title=settings.PROJECT_NAME, profiler_factory=lambda: MetricsProfiler())
 ```
 
 This only covers the FastAPI process, though - a CLI command or Celery worker still needs its own
 explicit `set_profiler_factory(...)` call (same reasoning as above), since `FastSpineApp` is never
 constructed there at all.
 
-The factory takes no arguments - call `get_core_settings()` yourself inside it if your subclass
-still wants the standard settings-driven behavior (as in the lambda above, which skips that and
-hardcodes `enabled=True` instead). **The returned object must actually be a `Profiler` instance**
-(an instance of a subclass, not an unrelated duck-typed object) - every place a profiler gets
-injected (`BaseService.profiler`, `BaseRepository.profiler`, the cache decorators' `log_cache_*`
-options) is typed as plain `Profiler`, not your subclass, and FastSpine's own DI
-(`fastspine.repositories.repository_manager`) matches on `param_type is Profiler` to decide when
-to inject one at all - so extend `Profiler`'s methods, don't replace its shape. Pass `None` to
+The factory takes no arguments - call `get_core_settings()` yourself inside it if your profiler
+needs settings-driven behavior. The factory's return value is checked with `isinstance()` the
+first time it's actually built (lazily, not when you call `set_profiler_factory` itself) -
+`Profiler` is `@runtime_checkable`, so a factory that forgot e.g. `.error()` raises `TypeError`
+right there, instead of an `AttributeError` later from deep inside some decorator. Pass `None` to
 `set_profiler_factory` to go back to the default.
 
 ## Mailer settings

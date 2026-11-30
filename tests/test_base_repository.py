@@ -4,7 +4,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from fastspine.lib.profiler import Profiler
+from fastspine.lib.profiler import DefaultProfiler
 from fastspine.mixins import SoftDeleteMixin
 from fastspine.models.base import Base
 from fastspine.repositories.base_repository import BaseRepository
@@ -65,25 +65,25 @@ async def async_session():
 @pytest.fixture
 def widget_repo(sync_session):
     """A `_WidgetRepository` bound to the sync in-memory database."""
-    return _WidgetRepository(db=sync_session, profiler=Profiler())
+    return _WidgetRepository(db=sync_session, profiler=DefaultProfiler())
 
 
 @pytest.fixture
 def soft_widget_repo(sync_session):
     """A `_SoftWidgetRepository` bound to the sync in-memory database."""
-    return _SoftWidgetRepository(db=sync_session, profiler=Profiler())
+    return _SoftWidgetRepository(db=sync_session, profiler=DefaultProfiler())
 
 
 @pytest_asyncio.fixture
 async def async_widget_repo(async_session):
     """A `_WidgetRepository` bound to the async in-memory database."""
-    return _WidgetRepository(db=async_session, profiler=Profiler())
+    return _WidgetRepository(db=async_session, profiler=DefaultProfiler())
 
 
 @pytest_asyncio.fixture
 async def async_soft_widget_repo(async_session):
     """A `_SoftWidgetRepository` bound to the async in-memory database."""
-    return _SoftWidgetRepository(db=async_session, profiler=Profiler())
+    return _SoftWidgetRepository(db=async_session, profiler=DefaultProfiler())
 
 
 # --- sync CRUD -----------------------------------------------------------------------------

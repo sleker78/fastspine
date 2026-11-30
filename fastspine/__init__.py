@@ -13,7 +13,7 @@ from .exception.action_not_allowed_exception import ActionNotAllowedError
 from .exception.base_app_exception import BaseAppError, BaseError
 from .exception.not_found_exception import NotFoundError
 from .exception.security_exception import SecurityAlertError
-from .lib.profiler import Profiler
+from .lib.profiler import DefaultProfiler, Profiler
 from .repositories.base_repository import BaseRepository
 from .repositories.external_base_repository import ExternalBaseRepository
 from .repositories.repository_manager import RepositoryManager
@@ -37,6 +37,7 @@ __all__ = [
     "load_profiler",
     "set_profiler_factory",
     "Profiler",
+    "DefaultProfiler",
     "BaseAppError",
     "BaseError",
     "AccessDeniedError",
