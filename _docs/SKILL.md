@@ -222,22 +222,31 @@ scoped - if a command uses `load_repository_manager`/`load_service`, make it `as
 
 ## Profiler
 
-`load_profiler()`/`fetch_profiler()` return a lazily-built, per-context-cached `Profiler`. To
-inject a custom one (e.g. ship metrics somewhere instead of just logging), subclass `Profiler` and
-register a factory - once per process, same discipline as bootstrap:
+`fastspine.Profiler` is a `Protocol` (`debug`/`info`/`warning`/`error`), not a base class - any
+class with those four methods satisfies it, no inheritance needed. `load_profiler()`/
+`fetch_profiler()` return a lazily-built, per-context-cached one, defaulting to
+`fastspine.DefaultProfiler` (the concrete timing/checkpoint/memory-tracking implementation) unless
+a custom factory is registered - once per process, same discipline as bootstrap:
 
 ```python
-from fastspine import Profiler, set_profiler_factory, FastSpineApp
+from fastspine import set_profiler_factory, FastSpineApp
 
-class MetricsProfiler(Profiler): ...
+class MetricsProfiler:
+    def debug(self, message, *a, checkpoint_name=None, **k): ...
+    def info(self, message, *a, checkpoint_name=None, **k): ...  # e.g. ship to your metrics backend
+    def warning(self, message, *a, checkpoint_name=None, **k): ...
+    def error(self, message, *a, checkpoint_name=None, **k): ...  # e.g. ship to your metrics backend
 
-set_profiler_factory(lambda: MetricsProfiler(name="my-app", enabled=True))
+set_profiler_factory(lambda: MetricsProfiler())
 # or, for the FastAPI process specifically, inline:
-app = FastSpineApp(settings=settings, profiler_factory=lambda: MetricsProfiler(enabled=True))
+app = FastSpineApp(settings=settings, profiler_factory=lambda: MetricsProfiler())
 ```
 
-The factory must return a `Profiler` *subclass instance* - DI matches constructor params on
-`param_type is Profiler` exactly, and every injection point is typed as plain `Profiler`.
+The factory's return value is checked with `isinstance()` (the Protocol is `@runtime_checkable`)
+the first time it's actually built, raising `TypeError` if a method is missing - not an
+`AttributeError` later from inside some decorator. `DefaultProfiler`'s richer methods
+(`checkpoint()`, `stamp()`, ...) aren't part of the `Profiler` contract - only rely on them if you
+know you're using `DefaultProfiler` specifically.
 
 ## Troubleshooting: exact error → cause
 

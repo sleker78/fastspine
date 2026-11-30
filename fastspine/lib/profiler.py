@@ -5,7 +5,7 @@ import time
 from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Generator, List, Tuple
+from typing import Any, Generator, List, Protocol, Tuple, runtime_checkable
 
 import psutil
 
@@ -23,10 +23,44 @@ class ProfileMetrics:
     timestamp: float = field(default_factory=time.time)
 
 
-class Profiler:
+@runtime_checkable
+class Profiler(Protocol):
+    """The profiler interface everything in FastSpine injects/accepts.
+
+    Only the logging-style methods are part of this contract - `BaseService.profiler`,
+    `BaseRepository.profiler`, and the cache decorators' `log_cache_*` options only ever call
+    `.info()`/`.error()` (and expect `.debug()`/`.warning()` to exist for the same reason any
+    `logging.Logger`-shaped object would). A custom profiler just needs these four methods - no
+    inheritance required, structural typing is enough (hence `Protocol`).
+
+    The richer timing/checkpoint/memory-tracking feature set (`checkpoint()`, `stamp()`,
+    `get_summary()`, ...) is specific to `DefaultProfiler`, the concrete implementation FastSpine
+    falls back to when no custom one is registered - it's not part of this portable contract, so
+    code that relies on it is relying on `DefaultProfiler` specifically, not any `Profiler`.
+    """
+
+    def debug(self, message: str, *args: Any, checkpoint_name: str | None = None, **kwds: Any) -> None:
+        """Log a debug-level message."""
+        ...
+
+    def info(self, message: str, *args: Any, checkpoint_name: str | None = None, **kwds: Any) -> None:
+        """Log an info-level message."""
+        ...
+
+    def warning(self, message: str, *args: Any, checkpoint_name: str | None = None, **kwds: Any) -> None:
+        """Log a warning-level message."""
+        ...
+
+    def error(self, message: str, *args: Any, checkpoint_name: str | None = None, **kwds: Any) -> None:
+        """Log an error-level message."""
+        ...
+
+
+class DefaultProfiler:
     """Advanced performance profiler with timing, memory tracking, and checkpoint capabilities.
 
-    This class provides comprehensive profiling including:
+    This is the `Profiler` FastSpine builds when no custom one is registered via
+    `set_profiler_factory`/`FastSpineApp(profiler_factory=...)`. It provides:
     - Automatic timing with checkpoints
     - Memory usage tracking
     - Thread-safe operations
