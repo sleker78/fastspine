@@ -23,6 +23,18 @@ _dependency_resolution_stack: ContextVar[frozenset[type]] = ContextVar(
 )
 
 
+def _require_base_service(service_class: type) -> None:
+    """Raise TypeError if `service_class` isn't actually a `BaseService` subclass.
+
+    `service_dep`/`load_service` are typed with a `BaseService`-bound `TypeVar`, but that bound
+    is only checked by a type checker, not at runtime - without this, passing the wrong class
+    (via `Service[...]` or directly) silently proceeds and fails later with a confusing error
+    from deep inside dependency resolution instead of a clear one right here.
+    """
+    if not (inspect.isclass(service_class) and issubclass(service_class, BaseService)):
+        raise TypeError(f"{service_class!r} is not a BaseService subclass.")
+
+
 @cache
 def _dependency_for(cls: type) -> DependsParam:
     return Depends(service_dep(cls))
@@ -47,6 +59,8 @@ def clear_cache():
 
 def service_dep[SERVICE_T: BaseService](service_class: type[SERVICE_T]):
     """Create a dependency function for service. Used for DI inside Fastapi Depends lifecycle."""
+    _require_base_service(service_class)
+
     # Check for circular dependency
     stack = _dependency_resolution_stack.get()
     if service_class in stack:
@@ -129,6 +143,8 @@ def load_service[SERVICE_T: BaseService](service_class: type[SERVICE_T]) -> SERV
     RepositoryManager parameters), but eagerly - via `load_service`/`load_repository_manager`
     instead of FastAPI's `Depends()`.
     """
+    _require_base_service(service_class)
+
     stack = _dependency_resolution_stack.get()
     if service_class in stack:
         stack_names = [cls.__name__ for cls in stack]

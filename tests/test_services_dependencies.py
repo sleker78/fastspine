@@ -1,7 +1,11 @@
 import pytest
 
-from fastspine.dependencies.services import load_service, load_services, service_dep
+from fastspine.dependencies.services import Service, load_service, load_services, service_dep
 from fastspine.services.base_service import BaseService
+
+
+class _NotAService:
+    """Doesn't subclass `BaseService` at all."""
 
 
 class _ServiceWithDefault(BaseService):
@@ -62,6 +66,18 @@ def test_service_dep_detects_circular_dependencies():
         service_dep(_SelfReferentialService)
 
 
+def test_service_dep_rejects_a_non_base_service_class():
+    """The `BaseService`-bound TypeVar is a type-checker-only contract - this enforces it at runtime."""
+    with pytest.raises(TypeError, match="is not a BaseService subclass"):
+        service_dep(_NotAService)
+
+
+def test_service_subscript_rejects_a_non_base_service_class():
+    """`Service[...]` goes through `service_dep` under the hood, so it's covered by the same check."""
+    with pytest.raises(TypeError, match="is not a BaseService subclass"):
+        Service[_NotAService]
+
+
 def test_load_service_resolves_a_repository_manager_eagerly(sync_repo_manager_class):
     """`load_service` resolves `RepositoryManager` params via `load_repository_manager`."""
 
@@ -108,6 +124,12 @@ def test_load_service_detects_circular_dependencies():
     """`load_service` has its own circular-dependency guard, independent of `service_dep`'s."""
     with pytest.raises(ValueError, match="Circular dependency detected"):
         load_service(_SelfReferentialService)
+
+
+def test_load_service_rejects_a_non_base_service_class():
+    """`load_service` enforces the same runtime BaseService check as `service_dep`."""
+    with pytest.raises(TypeError, match="is not a BaseService subclass"):
+        load_service(_NotAService)
 
 
 def test_load_services_loads_each_service_independently():

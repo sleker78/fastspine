@@ -258,6 +258,7 @@ know you're using `DefaultProfiler` specifically.
 | `ModuleNotFoundError: No module named 'celery'/'redis'/'typer'/'fastapi_mail'` | Using a feature without its extra installed | `pip install "fastspine[celery]"` (etc.) - `import fastspine` itself doesn't need it, only the specific submodule does. |
 | `ValueError: Parameter 'args' of X ... is missing a type annotation` | A `BaseService`/`BaseRepository` subclass has no explicit `__init__`, so DI inspected the inherited `object.__init__(*args, **kwargs)` | Give the class its own `__init__`, even an empty one. |
 | `ValueError: Unsupported dependency type ... in service X` | A constructor param isn't another `BaseService`/`RepositoryManager` and has no default | Give it a default value, or make it one of the two supported types. |
+| `TypeError: <class 'X'> is not a BaseService subclass.` | `Service[X]`/`service_dep(X)`/`load_service(X)` was called with a class that doesn't subclass `BaseService` | Make `X` a `BaseService` subclass, or pass the right class. |
 | `TypeError: Cannot subtract offset-naive and offset-aware datetimes` (Postgres) | A `DateTime` column without `timezone=True` paired with a timezone-aware Python `datetime` default | Use `mapped_column(DateTime(timezone=True), ...)`, or use `CreatedAtMixin`/`TimestampMixin` which already do this. |
 | `NotNullViolationError: null value in column "..._id"` on delete | A relationship's child rows have no delete cascade - SQLAlchemy nulls the FK instead of deleting | Add `cascade="all, delete-orphan"` to the parent-side `relationship(...)`. |
 
