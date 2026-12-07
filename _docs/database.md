@@ -139,6 +139,30 @@ with an `ASYNC_POSTGRES` config.
 Everything from here on only depends on the `RepositoryManager` classes from step 2 - not on the
 registration module at all (repositories/services never import `myapp.bootstrap`).
 
+### Picking a model base class
+
+`fastspine.models.base` has three declarative bases, differing only in the `id` primary key
+column - pick per model, not once for the whole app:
+
+| Base | `id` type | When to use it |
+|---|---|---|
+| `Base` | `Integer`, autoincrement | The default - fine up to a few billion rows. |
+| `BaseLarge` | `BigInteger`, autoincrement | A table you expect to outgrow a 32-bit int PK. |
+| `BaseUUID` | `Uuid`, defaults to `uuid.uuid4()` | You need the ID to be unguessable/globally unique before insert (e.g. generated client-side, or exposed in a public URL where sequential IDs would leak how many rows exist). |
+
+All three are otherwise identical (same metaclass, same `__abstract__ = True`) and work with
+`BaseRepository[Model]` the same way - swap which one your model subclasses, nothing else about
+the repository/service layer changes.
+
+```python
+import uuid
+from fastspine.models.base import BaseUUID
+
+class ApiKey(BaseUUID):
+    __tablename__ = "api_keys"
+    # id: Mapped[uuid.UUID], not int - everything else (BaseRepository, etc.) works the same
+```
+
 ### Repositories
 
 - **`BaseRepository[Model]`** - for a table you own and migrate (an Alembic-tracked SQLAlchemy

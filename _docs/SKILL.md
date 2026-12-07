@@ -150,9 +150,10 @@ class OrderService(BaseService):
 - One `RepositoryManager[Session]` (sync) or `RepositoryManager[AsyncSession]` (async) subclass
   per database connection - put every one in the same file, registered together via
   `register_sessions([(ManagerClass, db_config), ...])`.
-- `BaseRepository[Model]` for your own mapped models (subclass `fastspine.models.base.Base`,
-  which already declares `id` - don't redeclare it); `ExternalBaseRepository` for raw-SQL access
-  to data you don't own.
+- `BaseRepository[Model]` for your own mapped models (subclass one of `fastspine.models.base`'s
+  three declarative bases - `Base` (`int` PK), `BaseLarge` (`BigInteger` PK), `BaseUUID` (`Uuid`
+  PK, defaults to `uuid.uuid4()`) - each already declares `id`, don't redeclare it);
+  `ExternalBaseRepository` for raw-SQL access to data you don't own.
 - Method naming: **async** repos get `get_by_id`/`filter_by`/`filter_one_by`/`create(instance,
   flush=True, commit=False)`/`delete(instance, commit=True)`/`commit()`; **sync** repos get the
   same names prefixed `sync_` (`sync_get_by_id`, `sync_create`, ...). `create`/`sync_create` take
@@ -206,6 +207,12 @@ class MyService(BaseService):
 - `BaseTask`'s own Redis-based dedup only runs when `CELERY_BROKER_URI` is a `redis://`/
   `rediss://` URL - other brokers (RabbitMQ, ...) are assumed to handle dedup at the transport
   level, so this app-level check (and its Redis usage) is skipped entirely for them.
+- Two separate dedup layers, both Redis-broker-only: `apply_async` prevents the same call from
+  being **enqueued** twice (submission-time); `__call__` prevents the same already-enqueued
+  message from being **executed** twice concurrently (execution-time lock, TTL=`VISIBILITY_TIMEOUT`,
+  guards against Redis redelivering a message mid-run on a long task). Either one being skipped
+  returns a plain `{"status": "skipped", ...}` dict instead of running the task - code chaining
+  `.get()` on an `AsyncResult` needs to handle that case for tasks where dedup is live.
 - Trigger tasks from a service method, not directly from a route handler (`service.trigger_x()`
   calling `.delay()` inside, not `@router.post(...) def x(): some_task.delay()`). If the task
   module lives in a separate, heavier package (its own ML/data deps) from the one calling

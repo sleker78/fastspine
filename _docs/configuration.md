@@ -94,7 +94,7 @@ your choice. If you only run one Redis instance for both, set `REDIS_HOST`/`REDI
 | `CELERY_MAIN_NAME` | `str` | `"_redis_main"` | Name of the main Celery app instance. |
 | `CELERY_TASK_FOLDERS` | `list[str]` | `[]` | Module paths Celery should autodiscover tasks from. |
 | `WORKERS_ON` | `bool` | `True` | Whether Celery workers are enabled for this deployment. |
-| `VISIBILITY_TIMEOUT` | `int` | `3600` | Default visibility timeout (seconds) for in-flight tasks - only applied when `CELERY_BROKER_URI` is a Redis broker (see [Celery](celery.md#deduplication)); ignored otherwise, since other brokers handle this at the transport level. |
+| `VISIBILITY_TIMEOUT` | `int` | `3600` | Default visibility timeout (seconds) for in-flight tasks, and the TTL `BaseTask`'s execution-time lock expires after - both only apply when `CELERY_BROKER_URI` is a Redis broker (see [Celery](celery.md#execution-time-lock)); ignored otherwise, since other brokers handle this at the transport level. |
 
 ## Profiler settings
 

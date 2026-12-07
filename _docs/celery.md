@@ -4,8 +4,9 @@
 
 1. **`get_celery_instance(settings)`** (`fastspine.celery.engine`) - builds a `Celery` instance
    from your settings.
-2. **`BaseTask`** - a task base class that gives each task Redis-backed deduplication, automatic
-   repository-manager session cleanup, and failure-fallback dispatch.
+2. **`BaseTask`** - a task base class that gives each task Redis-backed deduplication (both at
+   submission time and at execution time), automatic repository-manager session cleanup, and
+   failure-fallback dispatch.
 
 Celery settings (`CELERY_BROKER_URI`, `CELERY_BACKEND_URI`, `CELERY_TASK_FOLDERS`, ...) are
 documented in [Configuration: Celery settings](configuration.md#celery-settings) - this doc
@@ -86,7 +87,7 @@ def sync_orders_task():
     service.sync()
 ```
 
-### Deduplication
+### Submission-time deduplication
 
 `BaseTask.apply_async` hashes the task name + args + kwargs into a key, and skips sending the task
 if that exact key is already recorded in Redis (`CACHE_KEY_PREFIX` setting prefixes the key) - so
@@ -113,6 +114,36 @@ When the broker *is* Redis, dedup storage itself uses the same cache-layer Redis
 both being Redis in this case). If `CACHE_ENABLED` is `False` or that connection isn't reachable,
 `get_redis_client()` returns `None` and `_cache_task_id` is a no-op - dedup is skipped, every call
 goes through.
+
+### Execution-time lock
+
+Submission-time dedup (above) only prevents the *same logical call* from being **enqueued**
+twice - it does nothing about a single enqueued message ending up **executed** twice. That second
+scenario is a real risk with a Redis broker specifically: if a task runs longer than
+`VISIBILITY_TIMEOUT`, Redis considers the message "lost" and redelivers it to another worker,
+which then starts executing the same message while the first worker is still running it.
+
+`BaseTask.__call__` (the method Celery actually invokes to run a task, as opposed to `apply_async`
+which just enqueues it) guards against this with a second, separate Redis lock:
+
+- Key: `generate_execution_key(...)` - same hash-of-(name, args, kwargs) idea as
+  `generate_unique_task_id`, but under an `exec_lock:` prefix, so it's a distinct key from the
+  submission-dedup one (both can be set at the same time without colliding).
+- Acquired via `SET key value NX EX=VISIBILITY_TIMEOUT` - atomically "set only if absent", with
+  the lock expiring on its own after `VISIBILITY_TIMEOUT` seconds, so a worker that crashes before
+  reaching the `finally` release doesn't block that task forever - by the time the lock would
+  expire, the broker has already decided to redeliver anyway.
+- Released in a `finally` block once the task body (`super().__call__(...)`) returns or raises.
+
+**If the lock is already held - another worker is currently executing this exact message - the
+task body never runs at all**, and `__call__` returns
+`{"status": "skipped", "reason": "already_running", "executed_by": "PID:<pid>-TaskID:<id>"}`
+instead. Since `__call__`'s return value becomes the task's actual Celery result, the same caveat
+as submission-dedup applies: code calling `.get()` on an `AsyncResult` for this task needs to
+handle getting that dict back instead of the task's normal return value.
+
+Same broker gating as submission-dedup: this only runs when `_dedup_enabled()` is true (Redis
+broker). For any other broker, `__call__` skips straight to `super().__call__(...)`.
 
 ### Session cleanup on completion/failure
 
@@ -212,7 +243,8 @@ route a thin transport layer and the decision to enqueue a task (and whatever lo
 task, with which arguments) inside the service, consistent with the rest of this pattern.
 
 Since `sync_orders_task` uses `base=BaseTask`, `.delay()`/`.apply_async()` goes through
-`BaseTask.apply_async` first - see [Deduplication](#deduplication) above for what you get back
+`BaseTask.apply_async` first - see
+[Submission-time deduplication](#submission-time-deduplication) above for what you get back
 when a duplicate call is skipped.
 
 Enqueuing only needs a broker connection, not a running worker in the same process - whatever
@@ -275,6 +307,7 @@ with `@app.task(...)` - starting a worker on that second instance would see no t
 Calling `app.worker_main(argv)` directly on the one `app` everything else already imports, as
 above, is the version of this that actually works once tasks exist in their own module.
 
-Scale by running more worker processes/containers against the same broker - `BaseTask`'s
-Redis-based deduplication (above) is what keeps concurrent workers from double-processing the same
-logical task.
+Scale by running more worker processes/containers against the same broker - it's specifically
+`BaseTask`'s [execution-time lock](#execution-time-lock) (not submission-time dedup) that keeps
+concurrent workers from double-*executing* the same already-enqueued message if one redelivers
+mid-run.
