@@ -3,7 +3,7 @@ from unittest.mock import Mock, call, patch
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from fastspine.decorators.upsert_decorator import upsert_decorator
+from fastspine.decorators.upsert_decorator import class_upsert_decorator, upsert_decorator
 
 
 @pytest.fixture
@@ -291,6 +291,55 @@ def test_special_issue_authors_integration(mock_session):
     # Should process 2 batches (2 items, 1 item)
     assert mock_session.execute.call_count == 2
     assert mock_session.commit.call_count == 2
+
+
+def test_class_upsert_decorator_uses_default_db_attribute(mock_session, sample_data):
+    """Regression test: the default `session_property="db"` must resolve `self.db` directly."""
+    mock_stmt = Mock()
+
+    class Repo:
+        def __init__(self, db):
+            self.db = db
+
+        @class_upsert_decorator(batch_size=2)
+        def upsert(self, batch):
+            return mock_stmt
+
+    repo = Repo(mock_session)
+    repo.upsert(sample_data)
+
+    assert mock_session.execute.call_count == 2
+    assert mock_session.commit.call_count == 2
+
+
+def test_class_upsert_decorator_rejects_missing_session_attribute(sample_data):
+    """`class_upsert_decorator` raises `AttributeError` when `self` lacks the session attribute."""
+
+    class Repo:
+        @class_upsert_decorator()
+        def upsert(self, batch):
+            return Mock()
+
+    with pytest.raises(AttributeError, match="has no attribute 'db'"):
+        Repo().upsert(sample_data)
+
+
+def test_class_upsert_decorator_honors_custom_session_property(mock_session, sample_data):
+    """A custom `session_property` is resolved from `self` instead of the `db` default."""
+    mock_stmt = Mock()
+
+    class Repo:
+        def __init__(self, session):
+            self.custom_session = session
+
+        @class_upsert_decorator(batch_size=10, session_property="custom_session")
+        def upsert(self, batch):
+            return mock_stmt
+
+    Repo(mock_session).upsert(sample_data)
+
+    assert mock_session.execute.call_count == 1
+    assert mock_session.commit.call_count == 1
 
 
 def test_upsert_with_different_model(mock_session):

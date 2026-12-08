@@ -2,7 +2,6 @@ import re
 from abc import ABC
 from typing import Any
 
-import pandas as pd
 import polars as pl
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -112,7 +111,7 @@ class AbstractRepository(ABC):  # noqa: B024
         params["offset"] = pagination.offset
 
         result = self.db.execute(text(query), params)
-        data = pd.DataFrame(result.fetchall(), columns=result.keys())
+        data = pl.DataFrame(result.mappings().fetchall())
         data = map_data_to_model(data, model)
 
         return response_model(data=data, count=total_count)
@@ -142,7 +141,7 @@ class AbstractRepository(ABC):  # noqa: B024
         params["offset"] = pagination.offset
 
         result = await self.db.execute(text(query), params)
-        data = pd.DataFrame(result.fetchall(), columns=result.keys())
+        data = pl.DataFrame(result.mappings().fetchall())
         data = map_data_to_model(data, model)
 
         return response_model(data=data, count=total_count)
@@ -178,7 +177,7 @@ class AbstractRepository(ABC):  # noqa: B024
             params = {}
         res = self.db.execute(query, params).mappings().fetchone()
         if dataframe:
-            return pd.DataFrame([dict(res)], columns=list(res.keys())) if res is not None else pd.DataFrame()
+            return pl.DataFrame([dict(res)]) if res is not None else pl.DataFrame()
 
         if res is None:
             return None
@@ -215,39 +214,25 @@ class AbstractRepository(ABC):  # noqa: B024
         self,
         query: str,
         params: dict[str, Any] | None = None,
-        return_type: type[pd.DataFrame | pl.DataFrame] = pd,
-    ) -> pd.DataFrame | pl.DataFrame:
-        """Executes a native SQL query and returns the result as a pandas or polars DataFrame."""
+    ) -> pl.DataFrame:
+        """Executes a native SQL query and returns the result as a polars DataFrame."""
         self._only_select_validation(query)
         if params is None:
             params = {}
         result = self.db.execute(text(query), params)
-        data = result.fetchall()
-        columns = result.keys()
-
-        if return_type is pl:
-            return pl.DataFrame([dict(row._mapping) for row in data])
-
-        return pd.DataFrame(data, columns=columns)
+        return pl.DataFrame(result.mappings().fetchall())
 
     async def execute_df_query(
         self,
         query: str,
         params: dict[str, Any] | None = None,
-        return_type: type[pd.DataFrame | pl.DataFrame] = pd,
-    ) -> pd.DataFrame | pl.DataFrame:
-        """Executes a native SQL query and returns the result as a pandas or polars DataFrame (async version)."""
+    ) -> pl.DataFrame:
+        """Executes a native SQL query and returns the result as a polars DataFrame (async version)."""
         self._only_select_validation(query)
         if params is None:
             params = {}
         result = await self.db.execute(text(query), params)
-        data = result.fetchall()
-        columns = result.keys()
-
-        if return_type is pl:
-            return pl.DataFrame([dict(row._mapping) for row in data])
-
-        return pd.DataFrame(data, columns=columns)
+        return pl.DataFrame(result.mappings().fetchall())
 
     def _placeholders_and_params(self, values: list, prefix: str, params: dict) -> tuple[list[str], dict]:
         placeholders = []

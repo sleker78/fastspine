@@ -54,7 +54,7 @@ class CacheService(BaseService):
                 encoder=PickledEncoder,
             )
 
-        except RedisError as e:
+        except CacheError as e:
             raise CacheError(f"Error setting key {cache_key} in cache: {str(e)}") from e
 
         return object_instance
@@ -74,7 +74,7 @@ class CacheService(BaseService):
                 encoder=PickledEncoder,
             )
 
-        except RedisError as e:
+        except CacheError as e:
             raise CacheError(f"Error setting key {cache_key} in cache: {str(e)}") from e
 
         return object_instance
@@ -115,7 +115,7 @@ class CacheService(BaseService):
                 encoder=PickledEncoder,
             )
             return value
-        except RedisError as e:
+        except (RedisError, CacheError) as e:
             raise CacheError(f"Error getting key {cache_key} from cache: {str(e)}") from e
         finally:
             if acquired:
@@ -129,7 +129,7 @@ class CacheService(BaseService):
         cache_key = KeyBuilder.model_key_builder(object_instance)
         try:
             sync_cache_delete(key=cache_key)
-        except RedisError as e:
+        except CacheError as e:
             raise CacheError(f"Error deleting key {cache_key} from cache: {str(e)}") from e
 
     @staticmethod
@@ -140,5 +140,5 @@ class CacheService(BaseService):
         cache_key = KeyBuilder.model_key_builder(object_instance)
         try:
             await cache_delete(key=cache_key)
-        except RedisError as e:
+        except CacheError as e:
             raise CacheError(f"Error deleting key {cache_key} from cache: {str(e)}") from e

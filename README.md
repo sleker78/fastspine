@@ -33,6 +33,7 @@ what your app actually uses:
 | `celery` | `celery`, `redis` | `fastspine.celery` (`BaseTask`, `get_celery_instance`) |
 | `mailer` | `fastapi-mail` | `fastspine.mailer` |
 | `cli` | `typer` | `fastspine.cli.scoped_typer` |
+| `excel` | `xlsxwriter` | `fastspine.util.dataframe_util.polars_to_excel_bytes` |
 | `all` | everything above | local development, or if you just want it all |
 
 ```bash

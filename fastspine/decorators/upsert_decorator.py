@@ -69,11 +69,9 @@ def class_upsert_decorator(batch_size=100, max_attempts=5, sort_key=None, sessio
             actual_batch_size = kwargs.pop("batch_size", batch_size)
             actual_max_attempts = kwargs.pop("max_attempts", max_attempts)
             actual_sort_key = kwargs.pop("sort_key", sort_key)
-            repo_manager = getattr(self, session_property)
-            if hasattr(repo_manager, "db"):
-                session = repo_manager.db
-            else:
-                raise AttributeError(f"The repository manager does not have a '{session_property}' attribute.")
+            if not hasattr(self, session_property):
+                raise AttributeError(f"'{self.__class__.__name__}' has no attribute '{session_property}'.")
+            session = getattr(self, session_property)
 
             if len(data) == 0:
                 return

@@ -1,7 +1,7 @@
 from io import BytesIO
 
-import pandas as pd
 import pytest
+from openpyxl import Workbook
 
 from fastspine.util.files import is_excel_file
 
@@ -13,13 +13,13 @@ def excel_file() -> BytesIO:
     Returns:
         BytesIO: A BytesIO object containing the Excel file data.
     """
-    data = {
-        "Email": ["some@something.com"],
-    }
-    df = pd.DataFrame(data)
-    file_data = BytesIO()
-    df.to_excel(file_data, index=False)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Email"])
+    sheet.append(["some@something.com"])
 
+    file_data = BytesIO()
+    workbook.save(file_data)
     file_data.seek(0)
 
     return file_data

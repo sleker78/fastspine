@@ -1,6 +1,6 @@
 [project]
 name = "FastSpine"
-version = "1.5.1"
+version = "1.6.0"
 description = "Stop copy-pasting FastAPI + SQLAlchemy boilerplate - a repository/service layer, Redis caching, and Celery tasks that work the same way in your API, CLI, and workers."
 authors = [
     {name = "Aleksandar Pavlovic", email = "sleker@gmail.com"}
@@ -20,7 +20,6 @@ dependencies = [
     "sqlalchemy>=2.0.36,<3",
     "starlette>=0.40.0,<0.47.0",
     "rich>=14.0.0",
-    "pandas>=2.1.3",
     "polars>=0.20.13",
     "openpyxl>=3.1.5",
     "termcolor>=2.3.0",
@@ -34,7 +33,8 @@ redis = ["redis>=5.0.7"]
 celery = ["celery>=5.3.1,<6", "redis>=5.0.7"]
 mailer = ["fastapi-mail>=1.5.0"]
 cli = ["typer>=0.24.1"]
-all = ["fastspine[postgres,mysql,redis,celery,mailer,cli]"]
+excel = ["xlsxwriter>=3.2.0"]
+all = ["fastspine[postgres,mysql,redis,celery,mailer,cli,excel]"]
 
 [dependency-groups]
 dev = [
@@ -63,7 +63,7 @@ build-backend = "hatchling.build"
 exclude = ["docs", ".venv", "venv", "node_modules", "__pycache__", ".git", ".uv-cache"]
 
 [tool.deptry.per_rule_ignores]
-DEP002 = ["openpyxl", "aiomysql", "asyncpg", "greenlet", "typer", "psycopg2-binary", "pymysql"]
+DEP002 = ["openpyxl", "aiomysql", "asyncpg", "greenlet", "typer", "psycopg2-binary", "pymysql", "xlsxwriter"]
 DEP003 = ["httpx"]
 DEP004 = ["pytest_asyncio", "pytest"]
 

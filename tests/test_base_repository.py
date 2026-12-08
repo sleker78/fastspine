@@ -1,5 +1,6 @@
 import pytest
 import pytest_asyncio
+from pydantic import BaseModel
 from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import Mapped, Session, mapped_column
@@ -8,7 +9,7 @@ from fastspine.lib.profiler import DefaultProfiler
 from fastspine.mixins import SoftDeleteMixin
 from fastspine.models.base import Base
 from fastspine.repositories.base_repository import BaseRepository
-from fastspine.schemas.pagination_model import PaginationParams
+from fastspine.schemas.pagination_model import PaginatedData, PaginationParams
 
 
 class _Widget(Base):
@@ -33,6 +34,12 @@ class _WidgetRepository(BaseRepository[_Widget]):
 
 class _SoftWidgetRepository(BaseRepository[_SoftWidget]):
     """Repository for the soft-deletable test model."""
+
+
+class _WidgetDTO(BaseModel):
+    """Plain DTO used to map raw SQL rows via `sync_fetch_dataframe`/`fetch_dataframe`."""
+
+    name: str
 
 
 @pytest.fixture
@@ -260,6 +267,38 @@ def test_sync_fetchone_returns_none_for_no_matching_row(widget_repo):
     assert row is None
 
 
+def test_sync_fetchone_with_dataframe_returns_a_single_row_polars_dataframe(widget_repo):
+    """`sync_fetchone(dataframe=True)` wraps the single matched row in a polars DataFrame."""
+    widget_repo.sync_create(_Widget(name="only"), flush=True)
+
+    df = widget_repo.sync_fetchone("SELECT name FROM test_widgets", dataframe=True)
+
+    assert df["name"].to_list() == ["only"]
+
+
+def test_sync_fetchone_with_dataframe_returns_an_empty_dataframe_for_no_match(widget_repo):
+    """`sync_fetchone(dataframe=True)` returns an empty DataFrame instead of crashing on `None`."""
+    df = widget_repo.sync_fetchone("SELECT name FROM test_widgets WHERE name = 'missing'", dataframe=True)
+
+    assert df.is_empty()
+
+
+def test_sync_fetch_dataframe_maps_rows_to_the_given_model(widget_repo):
+    """`sync_fetch_dataframe` runs a raw SQL query and maps each row to the given model."""
+    for i in range(3):
+        widget_repo.sync_create(_Widget(name=f"d{i}"), flush=True)
+
+    result = widget_repo.sync_fetch_dataframe(
+        "SELECT name FROM test_widgets",
+        pagination=PaginationParams(limit=2, offset=0),
+        model=_WidgetDTO,
+        response_model=PaginatedData[_WidgetDTO],
+    )
+
+    assert result.count == 3
+    assert result.data == [_WidgetDTO(name="d0"), _WidgetDTO(name="d1")]
+
+
 def test_sync_fetch_paginated_runs_a_raw_select(widget_repo):
     """Regression test: `sync_fetch_paginated` must wrap both the count and page query in `text()`."""
     for i in range(3):
@@ -277,7 +316,7 @@ def test_sync_execute_df_query_runs_a_raw_select(widget_repo):
 
     df = widget_repo.sync_execute_df_query("SELECT name FROM test_widgets")
 
-    assert df["name"].tolist() == ["df"]
+    assert df["name"].to_list() == ["df"]
 
 
 def test_only_select_validation_rejects_non_select_queries(widget_repo):
@@ -315,10 +354,27 @@ async def test_fetchone_returns_none_for_no_matching_row(async_widget_repo):
 
 
 @pytest.mark.asyncio
+async def test_fetch_dataframe_maps_rows_to_the_given_model(async_widget_repo):
+    """The async `fetch_dataframe` runs a raw SQL query and maps each row to the given model."""
+    for i in range(3):
+        await async_widget_repo.create(_Widget(name=f"d{i}"), flush=True)
+
+    result = await async_widget_repo.fetch_dataframe(
+        "SELECT name FROM test_widgets",
+        pagination=PaginationParams(limit=2, offset=0),
+        model=_WidgetDTO,
+        response_model=PaginatedData[_WidgetDTO],
+    )
+
+    assert result.count == 3
+    assert result.data == [_WidgetDTO(name="d0"), _WidgetDTO(name="d1")]
+
+
+@pytest.mark.asyncio
 async def test_execute_df_query_runs_a_raw_select(async_widget_repo):
     """Regression test: the async `execute_df_query` must wrap the query in `text()`."""
     await async_widget_repo.create(_Widget(name="df"), flush=True)
 
     df = await async_widget_repo.execute_df_query("SELECT name FROM test_widgets")
 
-    assert df["name"].tolist() == ["df"]
+    assert df["name"].to_list() == ["df"]
