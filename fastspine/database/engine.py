@@ -1,9 +1,8 @@
-from dataclasses import fields
 from enum import Enum
 from typing import Self
 
 from pydantic import BaseModel, Field, SecretStr
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import URL, Engine
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ..types import DBEngines
@@ -51,6 +50,24 @@ class DBConfig(BaseModel):
         except ValueError as err:
             raise ValueError(f"Unsupported database service: {service}") from err
 
+    def _build_url(self, drivername: str) -> URL:
+        """Build a `URL` object for the given driver name.
+
+        Uses `URL.create` rather than string-formatting so that special characters
+        in `user`/`password` (`@`, `:`, `/`, `%`, ...) are escaped correctly.
+        """
+        if not isinstance(self.password, SecretStr):
+            raise TypeError(f"Password must be of type SecretStr.{self.password} is of type {type(self.password)}")
+
+        return URL.create(
+            drivername=drivername,
+            username=self.user,
+            password=self.password.get_secret_value(),
+            host=self.host,
+            port=self.port,
+            database=self.dbname,
+        )
+
     def connection_url(self) -> str:
         """Generate the connection URL based on the configuration."""
         driver_map = {
@@ -59,19 +76,11 @@ class DBConfig(BaseModel):
             DBServices.MYSQL: "mysql+pymysql",
             DBServices.ASYNC_MYSQL: "mysql+aiomysql",
         }
-        driver = driver_map[self.service]
-
-        if isinstance(self.password, SecretStr):
-            return f"{driver}://{self.user}:{self.password.get_secret_value()}@{self.host}:{self.port}/{self.dbname}"
-
-        raise TypeError(f"Password must be of type SecretStr.{self.password} is of type {type(self.password)}")
+        return self._build_url(driver_map[self.service]).render_as_string(hide_password=False)
 
     def db_url(self) -> str:
         """Generate the connection URL based on the configuration."""
-        if isinstance(self.password, SecretStr):
-            return f"{self.service.value}://{self.user}:{self.password.get_secret_value()}@{self.host}:{self.port}/{self.dbname}"
-
-        raise TypeError(f"Password must be of type SecretStr333.{self.password} is of type {type(self.password)}")
+        return self._build_url(self.service.value).render_as_string(hide_password=False)
 
     @classmethod
     def get_db_config(cls, config: dict | Self) -> Self:
@@ -79,7 +88,7 @@ class DBConfig(BaseModel):
         if isinstance(config, cls):
             return config
 
-        required_fields = [f.name for f in fields(cls) if f.name != "async_mode"]
+        required_fields = [name for name in cls.model_fields if name != "async_mode"]
 
         if isinstance(config, dict):
             for f_name in required_fields:

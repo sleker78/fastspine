@@ -176,14 +176,17 @@ class AbstractRepository(ABC):  # noqa: B024
         query = text(query)
         if params is None:
             params = {}
-        res = self.db.execute(query, params).fetchone()
+        res = self.db.execute(query, params).mappings().fetchone()
         if dataframe:
-            return pd.DataFrame([dict(res)], columns=res.keys())
+            return pd.DataFrame([dict(res)], columns=list(res.keys())) if res is not None else pd.DataFrame()
 
-        if model is not None and res is not None:
+        if res is None:
+            return None
+
+        if model is not None:
             return model(**dict(res))
 
-        return res
+        return dict(res)
 
     async def fetchone(
         self,
@@ -200,10 +203,13 @@ class AbstractRepository(ABC):  # noqa: B024
         result = await self.db.execute(query_stmt, params)
         res = result.mappings().fetchone()
 
-        if model is not None and res is not None:
+        if res is None:
+            return None
+
+        if model is not None:
             return model(**dict(res))
 
-        return res
+        return dict(res)
 
     def sync_execute_df_query(
         self,

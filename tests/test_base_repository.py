@@ -245,12 +245,19 @@ def test_sync_fetch_list_runs_a_raw_select(widget_repo):
 
 
 def test_sync_fetchone_runs_a_raw_select(widget_repo):
-    """`sync_fetchone` returns the first row as a mapping."""
+    """`sync_fetchone` returns the first row as a dict."""
     widget_repo.sync_create(_Widget(name="only"), flush=True)
 
     row = widget_repo.sync_fetchone("SELECT name FROM test_widgets")
 
-    assert row.name == "only"
+    assert row == {"name": "only"}
+
+
+def test_sync_fetchone_returns_none_for_no_matching_row(widget_repo):
+    """`sync_fetchone` returns `None` instead of raising when the query matches no rows."""
+    row = widget_repo.sync_fetchone("SELECT name FROM test_widgets WHERE name = 'missing'")
+
+    assert row is None
 
 
 def test_sync_fetch_paginated_runs_a_raw_select(widget_repo):
@@ -287,6 +294,24 @@ async def test_fetch_list_runs_a_raw_select(async_widget_repo):
     rows = await async_widget_repo.fetch_list("SELECT name FROM test_widgets")
 
     assert rows == [{"name": "raw"}]
+
+
+@pytest.mark.asyncio
+async def test_fetchone_runs_a_raw_select(async_widget_repo):
+    """The async `fetchone` returns the first row as a dict."""
+    await async_widget_repo.create(_Widget(name="only"), flush=True)
+
+    row = await async_widget_repo.fetchone("SELECT name FROM test_widgets")
+
+    assert row == {"name": "only"}
+
+
+@pytest.mark.asyncio
+async def test_fetchone_returns_none_for_no_matching_row(async_widget_repo):
+    """The async `fetchone` returns `None` instead of raising when the query matches no rows."""
+    row = await async_widget_repo.fetchone("SELECT name FROM test_widgets WHERE name = 'missing'")
+
+    assert row is None
 
 
 @pytest.mark.asyncio
