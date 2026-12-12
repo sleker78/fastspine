@@ -9,7 +9,7 @@ def test_get_db_config_returns_instance_with_all_fields_from_dict():
         "dbname": "mydb",
         "user": "myuser",
         "host": "localhost",
-        "password": "secret",
+        "password": "secret",  #
         "service": DBServices.POSTGRES,
         "port": 5432,
         "autocommit": False,

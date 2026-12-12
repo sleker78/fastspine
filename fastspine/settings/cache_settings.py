@@ -4,15 +4,21 @@ _cache_enabled_var: contextvars.ContextVar[bool | None] = contextvars.ContextVar
 
 
 class CacheSettings:
-    """Settings class for cache configuration."""
+    """Settings class for cache configuration.
 
-    REDIS_USER: str = ""
-    REDIS_PASSWORD: str = ""
-    REDIS_PORT: int = 6379
-    REDIS_HOST: str = "localhost"
-    CACHE_ENABLED: bool = True
+    Redis caching is an opt-in extra (`fastspine[redis]`) - every field here is `Optional` (like
+    `CelerySettings`/`MailerSettings`/`ProfilerSettings`) so that `CoreSettings._set_properties`
+    doesn't force apps that don't use `fastspine.cache` to declare these on their own settings
+    class. The actual default values are unchanged.
+    """
+
+    REDIS_USER: str | None = ""
+    REDIS_PASSWORD: str | None = ""
+    REDIS_PORT: int | None = 6379
+    REDIS_HOST: str | None = "localhost"
+    CACHE_ENABLED: bool | None = True
     CACHE_KEY_PREFIX: str | None = None
-    CACHED_DISABLED_USERS: list[str] = []
+    CACHED_DISABLED_USERS: list[str] | None = []
 
     def get_redis_url(self):
         """Construct the Redis URL from the settings."""
@@ -25,8 +31,8 @@ class CacheSettings:
         Falls back to the global CACHE_ENABLED setting when no request has set a context-specific value.
         """
         value = _cache_enabled_var.get()
-        return value if value is not None else self.CACHE_ENABLED
+        return bool(value) if value is not None else bool(self.CACHE_ENABLED)
 
     def set_cache_enabled(self, user_email: str):
         """Set cache state for the current request context based on global setting and user-specific rules."""
-        _cache_enabled_var.set(self.CACHE_ENABLED and user_email not in self.CACHED_DISABLED_USERS)
+        _cache_enabled_var.set(bool(self.CACHE_ENABLED) and user_email not in (self.CACHED_DISABLED_USERS or []))

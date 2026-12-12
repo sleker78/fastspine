@@ -64,17 +64,11 @@ class BaseTask(Task):
 
         return None
 
-    def _try_acquire_execution_lock(self, execution_key, worker_info) -> str | None:
-        """Try to acquire the execution lock.
-
-        Returns `None` if the lock was acquired (caller may proceed). Otherwise returns a
-        description of whoever already holds it, falling back to `"unknown"` if the other
-        worker released the lock in the gap between the failed `SET` and this read - the
-        caller only needs one of these two outcomes, not a separate follow-up Redis call.
-        """
+    def _try_acquire_execution_lock(self, execution_key, worker_info):
+        """Try to acquire execution lock. Returns True if acquired, False if already running."""
         redis_client = get_redis_client()
         if redis_client is None:
-            return None  # No Redis, allow execution
+            return True  # No Redis, allow execution
 
         # Expire the lock after VISIBILITY_TIMEOUT so a crashed worker that never
         # reaches the `finally` release doesn't block execution forever - that is
@@ -88,12 +82,11 @@ class BaseTask(Task):
 
         if result:
             DebugUtil.debug(f"Acquired execution lock: {execution_key}")
-            return None
+            return True
 
-        existing_worker_raw = redis_client.get(execution_key)
-        existing_worker = existing_worker_raw.decode() if existing_worker_raw is not None else "unknown"
+        existing_worker = redis_client.get(execution_key)
         DebugUtil.debug(f"Execution lock already held by: {existing_worker}")
-        return existing_worker
+        return False
 
     def _release_execution_lock(self, execution_key):
         """Release the execution lock."""
@@ -112,9 +105,10 @@ class BaseTask(Task):
 
         DebugUtil.debug(f"Task {self.name} starting execution check - Worker: {worker_info}")
 
-        existing_worker = self._try_acquire_execution_lock(execution_key, worker_info)
-        if existing_worker is not None:
+        if not self._try_acquire_execution_lock(execution_key, worker_info):
             # Another worker is already executing this task - silently skip
+            redis_client = get_redis_client()
+            existing_worker = redis_client.get(execution_key).decode() if redis_client else "unknown"
             DebugUtil.debug(f"Task {self.name} already being executed by {existing_worker} - skipping")
             return {"status": "skipped", "reason": "already_running", "executed_by": existing_worker}
 

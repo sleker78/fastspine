@@ -7,6 +7,7 @@ from fastapi import HTTPException, Request
 
 from ..ctx.ctx_pool import ctxpool
 from ..dependencies.profiler import fetch_profiler
+from ..settings import get_core_settings
 from .cache_encoder import CacheResponseEncoder, PickledEncoder
 from .cache_exception import CacheError
 from .key_builder import KeyBuilder
@@ -136,6 +137,8 @@ def cache_method_async(
         @wraps(func)
         async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
             """Wrapper function to handle caching logic."""
+            if get_core_settings().is_cache_enabled is False:
+                return await func(*args, **kwargs)
             cache_key = KeyBuilder.key_builder(
                 func,
                 namespace=f"{key_prefix}:{version}",
@@ -216,6 +219,8 @@ def cache_method(
         @wraps(func)
         def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
             """Wrapper function to handle caching logic."""
+            if get_core_settings().is_cache_enabled is False:
+                return func(*args, **kwargs)
             cache_key = KeyBuilder.key_builder(
                 func,
                 namespace=f"{key_prefix}:{version}",

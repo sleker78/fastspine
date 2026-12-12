@@ -1,4 +1,4 @@
-import importlib
+import importlib.util
 import time
 import os
 from alembic import context
@@ -8,39 +8,29 @@ from sqlalchemy.exc import OperationalError
 
 from ..models.base import Base
 
-def _import_all_models(directories_dict: dict[str, str]) -> None:
-    """Import all Python modules in the specified directories and their subdirectories."""
-    for directory, base_package in directories_dict.items():
-        for root, dirs, files in os.walk(directory):  # noqa: B007
-            package_path = root.replace(directory, "").strip(os.path.sep).replace(os.path.sep, ".")
-            package_name = f"{base_package}.{package_path}" if package_path else base_package
+def _import_all_models(folder: str) -> None:
+    """Import all Python modules in the specified folder and its subdirectories."""
+    for root, _dirs, files in os.walk(folder):
+        for file in files:
+            if file.endswith(".py") and file != "__init__.py":
+                path = os.path.join(root, file)
+                spec = importlib.util.spec_from_file_location(f"_fastspine_model_{path}", path)
+                if spec is None or spec.loader is None:
+                    continue
+                module = importlib.util.module_from_spec(spec)
+                try:
+                    spec.loader.exec_module(module)
+                except Exception as e:
+                    print(f"An error occurred while importing {path}: {e}")
 
-            for file in files:
-                if file.endswith(".py") and file != "__init__.py":
-                    module_name = file[:-3]  # Remove `.py`
-                    full_module_name = f"{package_name}.{module_name}"
-                    try:
-                        importlib.import_module(full_module_name)
-                    except ModuleNotFoundError as e:
-                        print(f"Module {full_module_name} not found: {e}")
-                    except Exception as e:
-                        print(f"An error occurred while importing {full_module_name}: {e}")
-
-def run_migrations_offline(db_uri: str, models_directory: str, models_folder: str|None = None) -> None:
-    # Specify the directory containing your models
-    models_folder = models_folder or os.path.join(os.path.dirname(__file__), "../src/models")
-    models_directory_base = models_folder
-    models_directories = {
-        models_directory_base: models_directory,
-    }
-
+def run_migrations_offline(db_uri: str, models_folder: str) -> None:
     config = context.config
     # Interpret the config file for Python logging.
     # This line sets up loggers basically.
     if config.config_file_name is not None:
         fileConfig(config.config_file_name)
 
-    _import_all_models(models_directories)
+    _import_all_models(models_folder)
     # add your model's MetaData object here
     # for 'autogenerate' support
     # from myapp import mymodel
@@ -58,7 +48,7 @@ def run_migrations_offline(db_uri: str, models_directory: str, models_folder: st
     with context.begin_transaction():
         context.run_migrations()
 
-def run_migrations_online(db_uri: str) -> None:
+def run_migrations_online(db_uri: str, models_folder: str) -> None:
     """Run migrations in 'online' mode.
 
     In this scenario we need to create an Engine
@@ -66,6 +56,7 @@ def run_migrations_online(db_uri: str) -> None:
 
     """
     config = context.config
+    _import_all_models(models_folder)
     config.set_main_option("sqlalchemy.url", db_uri)
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),

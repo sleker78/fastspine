@@ -25,7 +25,10 @@ class UpdatedAtMixin:
     def updated_at(cls):
         """Creates an updated_at column with the current UTC time as default."""
         return Column(
-            DateTime, default=None, onupdate=lambda: datetime.datetime.now(datetime.timezone.utc), nullable=True
+            DateTime(timezone=True),
+            default=None,
+            onupdate=lambda: datetime.datetime.now(datetime.timezone.utc),
+            nullable=True,
         )
 
 

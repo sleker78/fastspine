@@ -1,10 +1,8 @@
 import types
-from functools import lru_cache
 from typing import Union, get_args, get_origin
 
 from pydantic_settings import BaseSettings
 
-from ..ctx.ctx_pool import ctxpool
 from ..mixins.representable import RepresentableMixin
 from .app_settings import AppSettings
 from .cache_settings import CacheSettings
@@ -14,8 +12,7 @@ from .profiler_settings import ProfilerSettings
 
 __all__ = ["CoreSettings", "init_core_settings", "get_core_settings"]
 
-CORE_SETTINGS_CTX_NAME = "core_settings_ctx"
-core_settings_ctx = ctxpool.new(CORE_SETTINGS_CTX_NAME, persistant=True)
+_core_settings: "CoreSettings | None" = None
 
 
 class CoreSettings(AppSettings, CacheSettings, CelerySettings, MailerSettings, ProfilerSettings, RepresentableMixin):
@@ -58,17 +55,13 @@ class CoreSettings(AppSettings, CacheSettings, CelerySettings, MailerSettings, P
 
 def init_core_settings(settings: BaseSettings | None = None) -> CoreSettings:
     """Initialize the core settings."""
-    core_settings = CoreSettings(settings=settings)
+    global _core_settings
+    _core_settings = CoreSettings(settings=settings)
+    return _core_settings
 
-    ctxpool.set(CORE_SETTINGS_CTX_NAME, core_settings)
-    return core_settings
 
-
-@lru_cache
 def get_core_settings() -> CoreSettings:
     """Get the core settings."""
-    _core_settings = ctxpool.get(CORE_SETTINGS_CTX_NAME)
-
     if _core_settings is None:
         raise RuntimeError("CoreSettings is not initialized")
     return _core_settings

@@ -23,6 +23,10 @@ def get_class_annotations[T](service_class: type[T]):
     for param_name, param in sig.parameters.items():
         if param_name == "self":
             continue
+        if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+            # *args/**kwargs (e.g. the inherited object.__init__ signature for a dependency-less
+            # service with no custom __init__) aren't real named dependencies to resolve - skip.
+            continue
         if param_name not in hints:
             raise ValueError(
                 f"Parameter '{param_name}' of {service_class.__name__} with type {param} is missing a type annotation"
